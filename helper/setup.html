@@ -3,329 +3,279 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sleeve - now playing for your stream</title>
-<meta name="description" content="A now-playing overlay for OBS. A record slides out of its sleeve when a song starts, with synced lyrics if you want them. Works with the Spotify app on Windows.">
+<title>Spinback - every song gets its moment</title>
+<meta name="description" content="A free now-playing card for OBS. A record slides out of the album sleeve when a song starts. For Spotify on Windows.">
 <style>
   :root {
-    --text: #fbfbfd; --sub: rgba(251,251,253,.7); --muted: rgba(251,251,253,.48);
+    --text: #f5f5f7; --sub: rgba(245,245,247,.66); --muted: rgba(245,245,247,.42);
     --ok: #7ee2a8; --warn: #f5c76b; --err: #ff8a80;
     --ease: cubic-bezier(.2,.8,.2,1);
-    --glass: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05) 40%, rgba(255,255,255,.07));
-    --glass-edge: inset 0 1px 0 rgba(255,255,255,.4), inset 0 0 0 1px rgba(255,255,255,.14), inset 0 -1px 0 rgba(255,255,255,.08);
   }
   * { box-sizing: border-box; }
-  html { background: #0b0b14; }
+  html { background: #000; }
   body {
     margin: 0; min-height: 100vh; color: var(--text);
-    font: 15px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font: 16px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  /* The colour the glass bends */
-  .backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #0b0b14; }
-  .backdrop i { position: absolute; border-radius: 50%; filter: blur(80px); opacity: .85; }
-  .backdrop i:nth-child(1) { width: 52vw; height: 52vw; left: -10vw; top: -14vw; background: #3b5bff; }
-  .backdrop i:nth-child(2) { width: 44vw; height: 44vw; right: -8vw; top: 6vh; background: #ff4f8b; opacity: .7; }
-  .backdrop i:nth-child(3) { width: 50vw; height: 40vw; left: 20vw; bottom: -18vw; background: #ffb347; opacity: .55; }
-  .backdrop i:nth-child(4) { width: 30vw; height: 30vw; left: 46vw; top: 30vh; background: #22d3b6; opacity: .45; }
-  .backdrop::after { content: ""; position: absolute; inset: 0; background: rgba(8,8,16,.35); }
+  /* Black with a faint grid that fades out toward the edges */
+  .grid { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+          background-image: linear-gradient(rgba(255,255,255,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.07) 1px, transparent 1px);
+          background-size: 48px 48px; background-position: center top;
+          -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 20%, transparent 85%);
+                  mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 20%, transparent 85%); }
 
+  /* Liquid glass */
   .glass {
     position: relative; isolation: isolate;
-    background: var(--glass);
-    -webkit-backdrop-filter: blur(28px) saturate(1.7); backdrop-filter: blur(28px) saturate(1.7);
-    box-shadow: var(--glass-edge), 0 24px 60px rgba(4,4,20,.35);
+    background: linear-gradient(165deg, rgba(255,255,255,.1), rgba(255,255,255,.025) 45%, rgba(255,255,255,.05));
+    -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 1px 0 0 rgba(255,255,255,.08), inset -1px 0 0 rgba(255,255,255,.05),
+                inset 0 -1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.08), 0 20px 50px rgba(0,0,0,.6);
     border-radius: 28px;
   }
-  /* specular sheen on the top-left of every pane */
   .glass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
-                   background: radial-gradient(120% 60% at 0% 0%, rgba(255,255,255,.14), transparent 55%); }
+                   background: radial-gradient(100% 50% at 10% 0%, rgba(255,255,255,.1), transparent 60%); }
 
   a { color: inherit; }
-  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 28px; }
+  .col { max-width: 720px; margin: 0 auto; padding: 0 24px; }
 
-  /* Nav */
-  .nav { position: sticky; top: 16px; z-index: 10; display: flex; align-items: center; justify-content: space-between;
-         height: 60px; padding: 0 12px 0 20px; margin-top: 16px; border-radius: 999px; }
-  .brand { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 17px; text-decoration: none; }
+  nav { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 8px 0 18px; margin-top: 20px; border-radius: 999px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; text-decoration: none; letter-spacing: -0.01em; }
   .mark { position: relative; width: 26px; height: 22px; isolation: isolate; }
-  .mark i { position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 4px; background: linear-gradient(135deg, #fff, #c9d2ff); }
-  .mark b { position: absolute; left: 8px; top: 2px; width: 18px; height: 18px; border-radius: 50%; z-index: -1;
-            background: repeating-radial-gradient(circle, #1d1d25 0 1px, #2c2c36 1px 2px); }
-  .nav-links { display: flex; align-items: center; gap: 8px; }
-  .nav-links a.plain { color: var(--sub); text-decoration: none; font-size: 14px; padding: 0 12px; transition: color .2s var(--ease); }
-  .nav-links a.plain:hover { color: var(--text); }
+  .mark i { position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 4px; background: linear-gradient(135deg, #fff, #cfcfd6); }
+  .mark b { position: absolute; left: 8px; top: 2px; width: 18px; height: 18px; border-radius: 50%; z-index: -1; background: repeating-radial-gradient(circle, #1a1a1f 0 1px, #2c2c33 1px 2px); }
+  nav a.plain { color: var(--sub); text-decoration: none; font-size: 14px; padding: 8px 14px; transition: color .2s var(--ease); }
+  nav a.plain:hover { color: var(--text); }
 
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 999px; border: 0;
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 26px; border-radius: 999px; border: 0;
          font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; color: var(--text);
          transition: background-color .2s var(--ease), transform .12s var(--ease), opacity .2s var(--ease); }
   .btn:active { transform: scale(.97); }
-  .btn.solid { background: rgba(255,255,255,.94); color: #12121a; box-shadow: inset 0 -1px 0 rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2); }
+  .btn.solid { background: #f5f5f7; color: #0a0a0c; }
   .btn.solid:hover { background: #fff; }
-  .btn.clear { background: rgba(255,255,255,.1); box-shadow: var(--glass-edge); }
-  .btn.clear:hover { background: rgba(255,255,255,.16); }
-  .btn.small { height: 36px; padding: 0 16px; font-size: 14px; }
+  .btn.clear { background: rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.1); }
+  .btn.clear:hover { background: rgba(255,255,255,.14); }
+  .btn.small { height: 40px; padding: 0 18px; font-size: 14px; }
   .btn:disabled { opacity: .5; cursor: default; }
-  :focus-visible { outline: 2px solid rgba(255,255,255,.8); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid rgba(255,255,255,.85); outline-offset: 2px; }
 
-  /* Hero */
-  .hero { text-align: center; padding: 88px 0 56px; }
-  h1 { font-size: clamp(40px, 6vw, 68px); line-height: 1.04; font-weight: 600; letter-spacing: -0.03em; margin: 0 auto 20px; max-width: 780px; }
-  .lead { color: var(--sub); font-size: 19px; margin: 0 auto 32px; max-width: 560px; }
-  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .fine { color: var(--muted); font-size: 13px; margin-top: 16px; }
+  .hero { text-align: center; padding: 96px 0 64px; }
+  h1 { font-size: clamp(40px, 7vw, 64px); line-height: 1.05; font-weight: 600; letter-spacing: -0.03em; margin: 0 0 20px; }
+  .lead { color: var(--sub); font-size: 18px; margin: 0 auto 32px; max-width: 500px; }
+  .fine { color: var(--muted); font-size: 13px; margin-top: 14px; }
 
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 40px; }
-  .stepc { padding: 20px 24px; border-radius: 22px; }
-  .stepc .n { font: 600 12px/1 Consolas, monospace; color: var(--muted); }
-  .stepc b { display: block; margin: 8px 0 4px; font-size: 16px; }
-  .stepc span { color: var(--sub); font-size: 14px; }
+  /* Steps */
+  .step { padding: 32px; margin-bottom: 20px; }
+  .step-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+  .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 14px; font-weight: 600;
+         background: rgba(255,255,255,.1); box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
+  h2 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .step > p { color: var(--sub); margin: 0 0 20px 44px; }
+  .step-body { margin-left: 44px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
-  /* Studio */
-  .studio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 24px; align-items: start; padding-bottom: 96px; }
-  .panel { padding: 8px 24px; }
-  .group { padding: 20px 0; border-top: 1px solid rgba(255,255,255,.1); }
-  .group:first-child { border-top: 0; }
-  .group h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
-  .ctrl { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
-  .ctrl + .ctrl { margin-top: 4px; }
-  .ctrl > label, .ctrl > .lbl { display: flex; flex-direction: column; min-width: 0; }
-  .ctrl small { color: var(--muted); font-size: 13px; line-height: 1.4; }
-  .val { font: 13px Consolas, monospace; color: var(--sub); min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
-
-  /* Segmented control */
-  .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); flex-wrap: wrap; }
-  .seg button { height: 30px; padding: 0 14px; border-radius: 999px; border: 0; background: transparent; color: var(--sub); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
-                transition: background-color .2s var(--ease), color .2s var(--ease); }
-  .seg button:hover { color: var(--text); }
-  .seg button[aria-pressed="true"] { background: rgba(255,255,255,.9); color: #12121a; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
-
-  /* Switch */
-  .sw { position: relative; flex: none; width: 46px; height: 28px; }
-  .sw input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
-  .sw span { position: absolute; inset: 0; border-radius: 999px; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); transition: background-color .25s var(--ease); }
-  .sw span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
-                    box-shadow: 0 2px 6px rgba(0,0,0,.3); transition: transform .25s var(--ease); }
-  .sw input:checked + span { background: rgba(126,226,168,.85); }
-  .sw input:checked + span::after { transform: translateX(18px); }
-  .sw input:focus-visible + span { outline: 2px solid rgba(255,255,255,.8); outline-offset: 2px; }
-
-  /* Slider */
-  .range { display: flex; align-items: center; gap: 12px; flex: 1; max-width: 300px; }
-  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 28px; background: transparent; cursor: pointer; }
-  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgba(255,255,255,.85) var(--p, 50%), rgba(0,0,0,.3) var(--p, 50%)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
-  input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(0,0,0,.3); }
-  input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: rgba(255,255,255,.85); }
-  input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff; }
-
-  /* Swatches */
-  .swatches { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-  .swatch { width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); transition: transform .15s var(--ease); }
-  .swatch:hover { transform: scale(1.08); }
-  .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px rgba(11,11,20,.8), 0 0 0 4px #fff; }
-  .swatch.auto { background: conic-gradient(#ff6b8b, #ffb347, #7ee2a8, #5b8cff, #c77dff, #ff6b8b); }
-  .swatch.custom { position: relative; overflow: hidden; background: rgba(255,255,255,.12); }
-  .swatch.custom input { position: absolute; inset: -6px; width: 40px; height: 40px; border: 0; padding: 0; cursor: pointer; opacity: 0; }
-  .swatch.custom::after { content: "+"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font-size: 16px; line-height: 1; pointer-events: none; }
-
-  /* Right column */
-  .side { position: sticky; top: 96px; display: grid; gap: 16px; }
-  .stage-pane { padding: 12px; }
-  .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden;
-           background:
-             radial-gradient(70% 60% at 75% 100%, #4a2c6b 0, transparent 70%),
-             radial-gradient(60% 60% at 10% 10%, #183f45 0, transparent 70%),
-             linear-gradient(170deg, #161a22, #0c0d12); }
-  .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 1px, transparent 1px 4px); }
-  .stage .hud { position: absolute; right: 16px; top: 14px; font: 600 11px/1 Consolas, monospace; color: rgba(255,255,255,.55); letter-spacing: .06em; }
-  .stage .hud b { color: #ff6b6b; }
-  .stage .bg-tabs { position: absolute; left: 14px; top: 10px; }
-  .stage iframe { position: absolute; left: 8px; bottom: 8px; border: 0; transform-origin: left bottom; }
-  .stage-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 8px 4px; color: var(--muted); font-size: 13px; }
-
-  .out-pane { padding: 20px 24px 24px; }
-  .out-pane h3 { margin: 0 0 4px; font-size: 17px; }
-  .out-pane p { margin: 0 0 16px; color: var(--sub); font-size: 14px; }
-  .field { height: 44px; border-radius: 14px; border: 0; padding: 0 16px; font: inherit; color: var(--text);
-           background: rgba(0,0,0,.25); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
-  .field::placeholder { color: var(--muted); }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .row .field { flex: 1; min-width: 0; }
-  .url { font: 13px Consolas, monospace; }
-  .pill { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding: 8px 14px; border-radius: 14px; background: rgba(0,0,0,.22); color: var(--sub); font-size: 14px; max-width: 100%; }
+  .pill { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.06); color: var(--sub); font-size: 14px; max-width: 100%; }
   .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
   .pill.ok .dot { background: var(--ok); }
   .pill.warn .dot { background: var(--warn); }
   .pill.err .dot { background: var(--err); }
-  .divider { height: 1px; background: rgba(255,255,255,.1); margin: 20px 0; }
-  details { color: var(--sub); font-size: 14px; margin-top: 12px; }
-  summary { cursor: pointer; color: var(--text); }
-  details ol { margin: 8px 0 0; padding-left: 20px; }
-  details li { margin: 4px 0; }
-  kbd { font: 12px Consolas, monospace; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.12); color: var(--text); }
+  .pill span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  footer { padding: 0 0 48px; color: var(--muted); font-size: 13px; }
-  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  /* Preview */
+  .stage { position: relative; height: 260px; border-radius: 18px; overflow: hidden; margin-bottom: 24px;
+           background: radial-gradient(80% 90% at 80% 100%, #2a1f3d 0, transparent 70%), radial-gradient(70% 80% at 0% 0%, #12302f 0, transparent 70%), #0b0c10;
+           box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .stage iframe { position: absolute; left: 12px; bottom: 12px; border: 0; transform-origin: left bottom; }
 
-  @media (max-width: 960px) {
-    .studio { grid-template-columns: 1fr; }
-    .side { position: static; order: -1; }
-    .steps { grid-template-columns: 1fr; }
-    .nav-links a.plain { display: none; }
-    .hero { padding-top: 56px; }
+  /* Simple choices */
+  .choices { display: grid; gap: 4px; }
+  .ctrl { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; }
+  .ctrl + .ctrl { border-top: 1px solid rgba(255,255,255,.07); }
+  .ctrl > label, .ctrl > .lbl { display: flex; flex-direction: column; min-width: 0; }
+  .ctrl small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .val { font: 13px Consolas, monospace; color: var(--sub); min-width: 48px; text-align: right; }
+
+  .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); flex-wrap: wrap; }
+  .seg button { height: 32px; padding: 0 16px; border-radius: 999px; border: 0; background: transparent; color: var(--sub); font: inherit; font-size: 14px; cursor: pointer; transition: background-color .2s var(--ease), color .2s var(--ease); }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: #f5f5f7; color: #0a0a0c; }
+
+  .sw { position: relative; flex: none; width: 46px; height: 28px; }
+  .sw input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+  .sw span { position: absolute; inset: 0; border-radius: 999px; background: rgba(255,255,255,.12); transition: background-color .25s var(--ease); }
+  .sw span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); transition: transform .25s var(--ease); }
+  .sw input:checked + span { background: #f5f5f7; }
+  .sw input:checked + span::after { background: #0a0a0c; transform: translateX(18px); }
+  .sw input:focus-visible + span { outline: 2px solid rgba(255,255,255,.85); outline-offset: 2px; }
+
+  .range { display: flex; align-items: center; gap: 12px; flex: 1; max-width: 280px; }
+  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 28px; background: transparent; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #f5f5f7 var(--p, 50%), rgba(255,255,255,.14) var(--p, 50%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,.14); }
+  input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: #f5f5f7; }
+  input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; }
+
+  .swatches { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .swatch { width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
+  .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; }
+  .swatch.auto { background: conic-gradient(#ff6b8b, #ffb347, #7ee2a8, #6ea8ff, #c77dff, #ff6b8b); }
+
+  details.more { margin-top: 12px; border-top: 1px solid rgba(255,255,255,.07); }
+  details.more summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; min-height: 52px; color: var(--sub); font-size: 15px; }
+  details.more summary::-webkit-details-marker { display: none; }
+  details.more summary::after { content: ""; width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-3px); transition: transform .2s var(--ease); }
+  details.more[open] summary::after { transform: rotate(-135deg) translateX(-3px); }
+  details.more summary:hover { color: var(--text); }
+
+  .field { height: 48px; border-radius: 999px; border: 0; padding: 0 20px; font: inherit; color: var(--text);
+           background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); min-width: 0; }
+  .field::placeholder { color: var(--muted); }
+  .row .field { flex: 1; }
+  ol.how { margin: 0 0 20px; padding-left: 20px; color: var(--sub); }
+  ol.how li { margin: 6px 0; }
+  ol.how b { color: var(--text); font-weight: 600; }
+  details.manual { margin-top: 20px; color: var(--sub); font-size: 14px; }
+  details.manual summary { cursor: pointer; }
+  details.manual p { margin: 10px 0; }
+  .url { font: 13px Consolas, monospace; border-radius: 14px; }
+
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 24px 56px; }
+
+  @media (max-width: 640px) {
+    .hero { padding: 56px 0 40px; }
+    .step { padding: 24px 20px; }
+    .step > p, .step-body { margin-left: 0; }
+    .stage { height: 200px; }
+    .ctrl { flex-wrap: wrap; padding: 8px 0; }
+    .row .field { flex-basis: 100%; }
+    #add { flex: 1; }
   }
 </style>
 </head>
 <body>
-<div class="backdrop" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="grid" aria-hidden="true"></div>
 
-<div class="wrap">
-  <nav class="nav glass">
-    <a class="brand" href="#"><span class="mark"><i></i><b></b></span>Sleeve</a>
-    <div class="nav-links">
-      <a class="plain" href="#studio">Customise</a>
-      <a class="plain" href="https://github.com/actualmist/sleeve">GitHub</a>
-      <a class="btn solid small" href="Sleeve.zip" download>Download</a>
-    </div>
+<div class="col">
+  <nav class="glass">
+    <a class="brand" href="#"><span class="mark"><i></i><b></b></span>Spinback</a>
+    <a class="plain" href="https://github.com/actualmist/spinback">GitHub</a>
   </nav>
 
   <header class="hero">
-    <h1>Your music, pressed onto your stream</h1>
-    <p class="lead">A record slides out of the album sleeve when a song starts, spins while it plays, and sings along if you want it to. For OBS, with the Spotify app on Windows.</p>
-    <div class="cta">
-      <a class="btn solid" href="Sleeve.zip" download>Download for Windows</a>
-      <a class="btn clear" href="#studio">Make it yours</a>
-    </div>
-    <p class="fine">Free. No Spotify login, no keys, nothing installed.</p>
+    <h1>Every song gets its moment</h1>
+    <p class="lead">A now-playing card for OBS. The record slides out of the sleeve when a song starts. Free, for Spotify on Windows.</p>
+    <a class="btn solid" href="#start">Get started</a>
+    <p class="fine">No Spotify login. Nothing to install. Takes two minutes.</p>
   </header>
 
-  <div class="steps">
-    <div class="stepc glass"><span class="n">01</span><b>Run the helper</b><span>Unzip, double-click start.bat, leave its window open. It reads what Spotify is playing.</span></div>
-    <div class="stepc glass"><span class="n">02</span><b>Make it yours</b><span>Every setting below changes the live preview as you go.</span></div>
-    <div class="stepc glass"><span class="n">03</span><b>Add to OBS</b><span>One click puts it in your scene, sized and ready.</span></div>
-  </div>
-
-  <main class="studio" id="studio">
-    <!-- Settings -->
-    <div class="panel glass" id="settings">
-      <div class="group">
-        <h3>Look</h3>
-        <div class="ctrl"><span class="lbl">Theme</span>
-          <div class="seg" data-key="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
-        <div class="ctrl"><span class="lbl">Font</span>
-          <div class="seg" data-key="font"><button data-v="segoe">Segoe</button><button data-v="bahnschrift">Bahnschrift</button><button data-v="georgia">Georgia</button><button data-v="mono">Mono</button></div></div>
-        <div class="ctrl"><span class="lbl">Accent<small>Colours the progress line</small></span>
-          <div class="swatches" id="swatches">
-            <button class="swatch auto" data-c="auto" title="From the album cover" aria-label="From the album cover"></button>
-            <button class="swatch" data-c="ffffff" style="background:#fff" aria-label="White"></button>
-            <button class="swatch" data-c="ff6b8b" style="background:#ff6b8b" aria-label="Pink"></button>
-            <button class="swatch" data-c="ffb347" style="background:#ffb347" aria-label="Amber"></button>
-            <button class="swatch" data-c="7ee2a8" style="background:#7ee2a8" aria-label="Mint"></button>
-            <button class="swatch" data-c="6ea8ff" style="background:#6ea8ff" aria-label="Blue"></button>
-            <label class="swatch custom" title="Any colour"><input type="color" id="customColour" value="#c77dff" aria-label="Any colour"></label>
-          </div></div>
-      </div>
-
-      <div class="group">
-        <h3>Card</h3>
-        <div class="ctrl"><span class="lbl">Width</span><div class="range"><input type="range" data-key="w" min="340" max="600" step="10" value="440"><span class="val"></span></div></div>
-        <div class="ctrl"><span class="lbl">Corners</span><div class="range"><input type="range" data-key="r" min="0" max="32" step="2" value="16"><span class="val"></span></div></div>
-        <div class="ctrl"><span class="lbl">Background</span><div class="range"><input type="range" data-key="op" min="0" max="100" step="5" value="60"><span class="val"></span></div></div>
-        <div class="ctrl"><span class="lbl">Size<small>Scales everything, for 1440p and 4K canvases</small></span><div class="range"><input type="range" data-key="scale" min="60" max="200" step="10" value="100"><span class="val"></span></div></div>
-        <div class="ctrl"><label for="glow">Cover glow<small>The album colours shine through the card</small></label><div class="sw"><input type="checkbox" id="glow" data-key="glow" checked><span></span></div></div>
-        <div class="ctrl"><label for="shadow">Shadow</label><div class="sw"><input type="checkbox" id="shadow" data-key="shadow" checked><span></span></div></div>
-      </div>
-
-      <div class="group">
-        <h3>Record</h3>
-        <div class="ctrl"><label for="vinyl">Vinyl<small>Slides out of the sleeve and spins while playing</small></label><div class="sw"><input type="checkbox" id="vinyl" data-key="vinyl" checked><span></span></div></div>
-        <div class="ctrl"><label for="flip">Cover on the right<small>For a card in the right corner</small></label><div class="sw"><input type="checkbox" id="flip" data-key="flip"><span></span></div></div>
-        <div class="ctrl"><label for="progress">Progress line</label><div class="sw"><input type="checkbox" id="progress" data-key="progress" checked><span></span></div></div>
-      </div>
-
-      <div class="group">
-        <h3>Lyrics</h3>
-        <div class="ctrl"><label for="lyrics">Synced lyrics<small>The line being sung, with the next one under it. Songs are looked up on lrclib.net</small></label><div class="sw"><input type="checkbox" id="lyrics" data-key="lyrics" checked><span></span></div></div>
-      </div>
-
-      <div class="group">
-        <h3>Behaviour</h3>
-        <div class="ctrl"><label for="popup">Pop up on song change<small>Shows when a song starts or resumes, then hides</small></label><div class="sw"><input type="checkbox" id="popup" data-key="popup"><span></span></div></div>
-        <div class="ctrl" id="popupRow"><span class="lbl">Stay up for</span><div class="range"><input type="range" data-key="popupSec" min="5" max="30" step="1" value="10"><span class="val"></span></div></div>
-        <div class="ctrl"><label for="hidePaused">Hide while paused</label><div class="sw"><input type="checkbox" id="hidePaused" data-key="hidePaused"><span></span></div></div>
-      </div>
-      <div class="group" style="display:flex;justify-content:flex-end">
-        <button class="btn clear small" id="reset">Reset to default</button>
-      </div>
-    </div>
-
-    <!-- Preview and output -->
-    <div class="side">
-      <div class="stage-pane glass">
-        <div class="stage" id="stage">
-          <div class="hud">LIVE <b>&#9679;</b></div>
-          <iframe id="demo" title="Sleeve preview"></iframe>
-        </div>
-        <div class="stage-meta"><span>Preview with sample songs</span><span id="sizeLabel"></span></div>
-      </div>
-
-      <div class="out-pane glass">
-        <h3>Add to OBS</h3>
-        <p>In OBS open <kbd>Tools</kbd> &rarr; <kbd>WebSocket Server Settings</kbd>, tick <b>Enable WebSocket server</b>, then click <b>Show Connect Info</b> and copy the password.</p>
+  <main id="start">
+    <section class="step glass">
+      <div class="step-head"><span class="num">1</span><h2>Download Spinback</h2></div>
+      <p>Unzip it, then double-click <b>start.bat</b>. Keep the little window it opens while you stream.</p>
+      <div class="step-body">
         <div class="row">
-          <input class="field" type="password" id="pw" placeholder="OBS WebSocket password" autocomplete="off">
+          <a class="btn solid small dl" href="Spinback.zip" download>Download for Windows</a>
+          <div class="pill" id="helper"><span class="dot"></span><span>Waiting for Spinback to start</span></div>
+        </div>
+        <p class="fine" style="margin-top:12px">If Windows says "Windows protected your PC", click More info, then Run anyway.</p>
+      </div>
+    </section>
+
+    <section class="step glass">
+      <div class="step-head"><span class="num">2</span><h2>Pick your look</h2></div>
+      <p>Changes show in the preview straight away.</p>
+      <div class="step-body">
+        <div class="stage" id="stage"><iframe id="demo" title="Preview"></iframe></div>
+
+        <div class="choices">
+          <div class="ctrl"><span class="lbl">Theme</span>
+            <div class="seg" data-key="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+          <div class="ctrl"><label for="lyrics">Lyrics<small>Show the words as they're sung</small></label>
+            <div class="sw"><input type="checkbox" id="lyrics" data-key="lyrics"><span></span></div></div>
+          <div class="ctrl"><span class="lbl">Colour</span>
+            <div class="swatches" id="swatches">
+              <button class="swatch auto" data-c="auto" title="Match the album cover" aria-label="Match the album cover"></button>
+              <button class="swatch" data-c="ffffff" style="background:#fff" aria-label="White"></button>
+              <button class="swatch" data-c="ff6b8b" style="background:#ff6b8b" aria-label="Pink"></button>
+              <button class="swatch" data-c="ffb347" style="background:#ffb347" aria-label="Amber"></button>
+              <button class="swatch" data-c="7ee2a8" style="background:#7ee2a8" aria-label="Mint"></button>
+              <button class="swatch" data-c="6ea8ff" style="background:#6ea8ff" aria-label="Blue"></button>
+            </div></div>
+        </div>
+
+        <details class="more">
+          <summary>More options</summary>
+          <div class="choices">
+            <div class="ctrl"><span class="lbl">Font</span>
+              <div class="seg" data-key="font"><button data-v="segoe">Clean</button><button data-v="bahnschrift">Bold</button><button data-v="georgia">Serif</button><button data-v="mono">Mono</button></div></div>
+            <div class="ctrl"><span class="lbl">Size<small>Bigger for 1440p or 4K streams</small></span><div class="range"><input type="range" data-key="scale" min="60" max="200" step="10"><span class="val"></span></div></div>
+            <div class="ctrl"><span class="lbl">Width</span><div class="range"><input type="range" data-key="w" min="340" max="600" step="10"><span class="val"></span></div></div>
+            <div class="ctrl"><span class="lbl">Rounded corners</span><div class="range"><input type="range" data-key="r" min="0" max="32" step="2"><span class="val"></span></div></div>
+            <div class="ctrl"><span class="lbl">Darkness</span><div class="range"><input type="range" data-key="op" min="0" max="100" step="5"><span class="val"></span></div></div>
+            <div class="ctrl"><label for="vinyl">Spinning record</label><div class="sw"><input type="checkbox" id="vinyl" data-key="vinyl"><span></span></div></div>
+            <div class="ctrl"><label for="flip">Album on the right<small>For a card in the right corner</small></label><div class="sw"><input type="checkbox" id="flip" data-key="flip"><span></span></div></div>
+            <div class="ctrl"><label for="glow">Album colour glow</label><div class="sw"><input type="checkbox" id="glow" data-key="glow"><span></span></div></div>
+            <div class="ctrl"><label for="progress">Progress line</label><div class="sw"><input type="checkbox" id="progress" data-key="progress"><span></span></div></div>
+            <div class="ctrl"><label for="shadow">Shadow</label><div class="sw"><input type="checkbox" id="shadow" data-key="shadow"><span></span></div></div>
+            <div class="ctrl"><label for="popup">Only pop up when a song starts<small>Shows for a few seconds, then hides</small></label><div class="sw"><input type="checkbox" id="popup" data-key="popup"><span></span></div></div>
+            <div class="ctrl" id="popupRow"><span class="lbl">Stay up for</span><div class="range"><input type="range" data-key="popupSec" min="5" max="30" step="1"><span class="val"></span></div></div>
+            <div class="ctrl"><label for="hidePaused">Hide when paused</label><div class="sw"><input type="checkbox" id="hidePaused" data-key="hidePaused"><span></span></div></div>
+            <div class="ctrl"><span></span><button class="btn clear small" id="reset">Reset</button></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section class="step glass">
+      <div class="step-head"><span class="num">3</span><h2>Add it to OBS</h2></div>
+      <p>One click puts it in your scene. OBS just needs to let this page in once:</p>
+      <div class="step-body">
+        <ol class="how">
+          <li>In OBS, open <b>Tools</b>, then <b>WebSocket Server Settings</b></li>
+          <li>Tick <b>Enable WebSocket server</b></li>
+          <li>Click <b>Show Connect Info</b> and copy the <b>Server Password</b></li>
+        </ol>
+        <div class="row">
+          <input class="field" type="password" id="pw" placeholder="Paste the password here" autocomplete="off">
           <button class="btn solid" id="add">Add to OBS</button>
         </div>
-        <div class="pill" id="obs" style="margin-top:12px;display:none"><span class="dot"></span><span></span></div>
+        <div class="pill" id="obs" style="margin-top:14px;display:none"><span class="dot"></span><span></span></div>
 
-        <div class="divider"></div>
-        <div class="row" style="justify-content:space-between;flex-wrap:wrap">
-          <div class="pill" id="helper"><span class="dot"></span><span>Looking for the helper</span></div>
-          <a class="btn clear small" href="Sleeve.zip" download>Get the helper</a>
-        </div>
-        <details>
-          <summary>Add it by hand instead</summary>
-          <ol>
-            <li>In OBS, under <b>Sources</b>, click <b>+</b> and choose <b>Browser</b></li>
-            <li>Paste this URL and set the size to <b id="sizeText"></b></li>
-          </ol>
-          <div class="row" style="margin-top:12px">
+        <details class="manual">
+          <summary>Or add it by hand</summary>
+          <p>In OBS, under <b>Sources</b>, click <b>+</b>, choose <b>Browser</b>, paste this link and set the size to <b id="sizeText"></b>.</p>
+          <div class="row">
             <input class="field url" id="url" readonly>
             <button class="btn clear small" id="copy">Copy</button>
           </div>
         </details>
       </div>
-    </div>
+    </section>
   </main>
 </div>
 
-<footer>
-  <div class="wrap">
-    <span>Sleeve is not affiliated with Spotify. It reads the song from Windows' own media controls.</span>
-    <span>Lyrics from <a href="https://lrclib.net">lrclib.net</a>, only when turned on</span>
-  </div>
-</footer>
+<footer>Spinback is free and not affiliated with Spotify. Lyrics from <a href="https://lrclib.net">lrclib.net</a> when turned on.</footer>
 
 <script>
   const $ = id => document.getElementById(id);
   const HELPER = 'http://localhost:8974';
-  // Opened from the helper itself (start.bat): they already have it, so no download buttons.
-  if (location.port === '8974') document.querySelectorAll('a[href="Sleeve.zip"]').forEach(a => a.style.display = 'none');
-  const SOURCE_NAME = 'Sleeve';
+  const SOURCE_NAME = 'Spinback';
+  // Opened from the helper itself (start.bat): they already have it.
+  if (location.port === '8974') document.querySelectorAll('a.dl').forEach(a => a.style.display = 'none');
+
   const DEFAULTS = { theme: 'dark', font: 'segoe', accent: 'auto', w: 440, r: 16, op: 60, scale: 100,
-                     glow: true, shadow: true, vinyl: true, flip: false, progress: true, lyrics: true,
+                     glow: true, shadow: true, vinyl: true, flip: false, progress: true, lyrics: false,
                      popup: false, popupSec: 10, hidePaused: false };
-  const STORE = 'sleeve-settings';
+  const STORE = 'spinback-settings';
   let S = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(STORE) || '{}')) };
 
-  // ---- Bind controls ----
-  document.querySelectorAll('.seg').forEach(seg => {
-    seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S[seg.dataset.key] = b.dataset.v; update(); } });
-  });
+  document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (b) { S[seg.dataset.key] = b.dataset.v; update(); } }));
   document.querySelectorAll('input[type=range][data-key]').forEach(r => r.addEventListener('input', () => { S[r.dataset.key] = +r.value; update(); }));
   document.querySelectorAll('input[type=checkbox][data-key]').forEach(c => c.addEventListener('change', () => { S[c.dataset.key] = c.checked; update(); }));
-  $('swatches').addEventListener('click', e => { const b = e.target.closest('button.swatch'); if (b) { S.accent = b.dataset.c; update(); } });
-  $('customColour').addEventListener('input', e => { S.accent = e.target.value.slice(1); update(); });
+  $('swatches').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.accent = b.dataset.c; update(); } });
   $('reset').addEventListener('click', () => { S = { ...DEFAULTS }; update(); });
 
   function syncControls() {
@@ -333,27 +283,21 @@
     document.querySelectorAll('input[type=range][data-key]').forEach(r => {
       r.value = S[r.dataset.key];
       r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min) * 100) + '%');
-      const unit = { w: 'px', r: 'px', op: '%', scale: '%', popupSec: 's' }[r.dataset.key] || '';
-      r.parentElement.querySelector('.val').textContent = r.value + unit;
+      r.parentElement.querySelector('.val').textContent = r.value + ({ w: 'px', r: 'px', op: '%', scale: '%', popupSec: 's' }[r.dataset.key] || '');
     });
     document.querySelectorAll('input[type=checkbox][data-key]').forEach(c => c.checked = !!S[c.dataset.key]);
-    const presets = [...document.querySelectorAll('#swatches button.swatch')];
-    const hit = presets.some(b => b.dataset.c === S.accent);
-    presets.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === S.accent)));
-    const custom = document.querySelector('.swatch.custom');
-    custom.style.background = hit ? '' : '#' + S.accent;
-    custom.style.boxShadow = hit ? '' : '0 0 0 2px rgba(11,11,20,.8), 0 0 0 4px #fff';
+    document.querySelectorAll('#swatches button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === S.accent)));
     $('popupRow').style.display = S.popup ? '' : 'none';
   }
 
-  // ---- Settings -> URL (only what differs from the default) ----
+  // Settings -> URL, only what differs from the default
   function params(forPreview) {
     const q = new URLSearchParams();
     if (S.theme === 'light') q.set('theme', 'light');
     if (S.font !== 'segoe') q.set('font', S.font);
     if (S.accent !== 'auto') q.set('accent', S.accent);
     ['w', 'r', 'scale'].forEach(k => { if (S[k] !== DEFAULTS[k]) q.set(k, S[k]); });
-    if (S.op !== DEFAULTS.op || S.theme === 'light') q.set('op', S.op);
+    if (S.op !== DEFAULTS.op) q.set('op', S.op);
     ['glow', 'shadow', 'vinyl', 'progress'].forEach(k => { if (!S[k]) q.set(k, '0'); });
     if (S.flip) q.set('flip', '1');
     if (S.lyrics) q.set('lyrics', '1');
@@ -374,21 +318,20 @@
     localStorage.setItem(STORE, JSON.stringify(S));
     syncControls();
     const { width, height } = size();
-    $('sizeLabel').textContent = $('sizeText').textContent = width + ' × ' + height;
+    $('sizeText').textContent = width + ' × ' + height;
     $('url').value = obsUrl();
     const p = params(true); p.set('demo', '1');
-    const src = 'widget.html?' + p.toString();
-    const f = $('demo');
+    const src = 'widget.html?' + p.toString(), f = $('demo');
     f.style.width = width + 'px'; f.style.height = height + 'px';
     if (src !== lastSrc) { lastSrc = src; f.src = src; }
     fit();
   }
   function fit() {
     const st = $('stage'), f = $('demo');
-    const k = Math.min(1, (st.clientWidth - 16) / parseFloat(f.style.width), (st.clientHeight - 16) / parseFloat(f.style.height));
+    const k = Math.min(1, (st.clientWidth - 24) / parseFloat(f.style.width), (st.clientHeight - 24) / parseFloat(f.style.height));
     f.style.transform = `scale(${k})`;
-    if (S.flip) { f.style.left = 'auto'; f.style.right = '8px'; f.style.transformOrigin = 'right bottom'; }
-    else { f.style.right = 'auto'; f.style.left = '8px'; f.style.transformOrigin = 'left bottom'; }
+    if (S.flip) { f.style.left = 'auto'; f.style.right = '12px'; f.style.transformOrigin = 'right bottom'; }
+    else { f.style.right = 'auto'; f.style.left = '12px'; f.style.transformOrigin = 'left bottom'; }
   }
   addEventListener('resize', fit);
   update();
@@ -401,18 +344,18 @@
 
   function setStatus(el, kind, text) { el.style.display = ''; el.className = 'pill ' + kind; el.lastElementChild.textContent = text; }
 
-  // ---- Is the helper running? ----
+  // Is Spinback running on this PC?
   async function checkHelper() {
     try {
       const d = await (await fetch(HELPER + '/now', { cache: 'no-store' })).json();
-      if (d.active) setStatus($('helper'), 'ok', 'Helper running · ' + d.title);
-      else setStatus($('helper'), 'warn', 'Helper running · play something in Spotify');
-    } catch { setStatus($('helper'), '', 'Helper not running'); }
+      if (d.active) setStatus($('helper'), 'ok', 'Running · ' + d.title);
+      else setStatus($('helper'), 'warn', 'Running · play a song in Spotify');
+    } catch { setStatus($('helper'), '', 'Waiting for Spinback to start'); }
     setTimeout(checkHelper, 2500);
   }
   checkHelper();
 
-  // ---- Add the source through obs-websocket (v5) ----
+  // Add the source through obs-websocket (v5)
   async function sha256b64(s) {
     const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
     return btoa(String.fromCharCode(...new Uint8Array(h)));
@@ -464,18 +407,18 @@
       try {
         await obs.call('CreateInput', { sceneName: scene, inputName: SOURCE_NAME, inputKind: 'browser_source', inputSettings: settings, sceneItemEnabled: true });
       } catch (e) {
-        if (e.code !== 601) throw e;              // 601: "Sleeve" already exists, so update it instead
+        if (e.code !== 601) throw e;              // 601: "Spinback" already exists, so update it instead
         created = false;
         await obs.call('SetInputSettings', { inputName: SOURCE_NAME, inputSettings: settings, overlay: true });
       }
-      setStatus(el, 'ok', created ? `Added to "${scene}". Drag it where you want it` : 'Updated your Sleeve source with these settings');
+      setStatus(el, 'ok', created ? `Done. It's in "${scene}". Drag it where you like` : 'Done. Your Spinback source is updated');
     } catch (e) {
       setStatus(el, 'err', {
-        needpw: 'OBS wants a password. Copy it from Show Connect Info',
-        auth: 'Wrong password. Copy it again from Show Connect Info',
-        unreachable: "Can't reach OBS. Is it open with the WebSocket server on?",
-        timeout: "OBS didn't answer. Is the WebSocket server on port 4455?",
-        blocked: 'Your browser blocked it. Use "Add it by hand" below',
+        needpw: 'OBS needs the password. Copy it from Show Connect Info',
+        auth: "That password didn't work. Copy it again from Show Connect Info",
+        unreachable: "Can't find OBS. Is it open, with the WebSocket server ticked?",
+        timeout: "OBS didn't answer. Is the WebSocket server ticked?",
+        blocked: 'Your browser blocked this. Use "Or add it by hand" below',
       }[e.message] || 'OBS said: ' + e.message);
     } finally { try { obs && obs.close(); } catch {} $('add').disabled = false; }
   });

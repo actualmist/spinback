@@ -2,7 +2,7 @@
 # Reads Spotify from Windows' own media controls (no Spotify login, no API key)
 # and serves the widget at http://localhost:8974/
 param([int]$Port = 8974, [switch]$NoBrowser)
-$Host.UI.RawUI.WindowTitle = 'Sleeve (keep open while streaming)'
+$Host.UI.RawUI.WindowTitle = 'Spinback (keep open while streaming)'
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTaskOp = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
@@ -98,7 +98,7 @@ try { $http.Start() } catch {
   exit 1
 }
 Write-Host ""
-Write-Host "  Sleeve is running." -ForegroundColor Green
+Write-Host "  Spinback is running." -ForegroundColor Green
 Write-Host ""
 Write-Host "  OBS: add a Browser Source with this URL:  http://localhost:$Port/"
 Write-Host "  Size and options are on the setup page: http://localhost:$Port/setup"

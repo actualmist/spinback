@@ -1,5 +1,5 @@
-SLEEVE - now playing for your stream
-====================================
+SPINBACK - every song gets its moment
+=====================================
 
 A record slides out of the album sleeve when a song starts, with synced lyrics
 if you want them. For OBS, with the Spotify desktop app on Windows 10 or 11.

@@ -1,8 +1,8 @@
-# Sleeve
+# Spinback
 
 A now-playing overlay for OBS. A record slides out of the album sleeve when a song starts and spins while it plays, with synced lyrics if you want them.
 
-**Set it up and customise it at [actualmist.github.io/sleeve](https://actualmist.github.io/sleeve/).**
+**Set it up and customise it at [actualmist.github.io/spinback](https://actualmist.github.io/spinback/).**
 
 - Works with the Spotify desktop app on Windows 10 and 11
 - No Spotify login, no API keys, nothing installed
@@ -16,6 +16,6 @@ Synced lyrics come from [lrclib.net](https://lrclib.net) and are only looked up 
 
 ## Building
 
-`build.ps1` copies the page and overlay into place and builds `Sleeve.zip`.
+`build.ps1` copies the page and overlay into place and builds `Spinback.zip`.
 
 Not affiliated with Spotify.
