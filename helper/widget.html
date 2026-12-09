@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Now Playing</title>
+<!--
+  Options (add to the URL, joined with &):
+    theme=light        light card instead of dark
+    accent=ff4d6d      fixed progress colour (hex, no #); default takes it from the album cover
+    lyrics=1           live synced lyrics under the card (looks songs up on lrclib.net)
+    popup=1            only show for a few seconds when the song changes or resumes
+    hidePaused=1       fade the card out while paused
+-->
+<style>
+  :root {
+    --scrim: rgba(14, 14, 16, 0.6);
+    --line: rgba(255, 255, 255, 0.1);
+    --text: #f6f6f7;
+    --sub: rgba(246, 246, 247, 0.62);
+    --muted: rgba(246, 246, 247, 0.4);
+    --accent: #ececee;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  body.light {
+    --scrim: rgba(250, 250, 250, 0.72);
+    --line: rgba(0, 0, 0, 0.08);
+    --text: #141416;
+    --sub: rgba(20, 20, 22, 0.6);
+    --muted: rgba(20, 20, 22, 0.4);
+    --accent: #3f3f46;
+  }
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body {
+    padding: 16px;
+    font-family: var(--font, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .card {
+    position: relative; isolation: isolate; overflow: hidden;
+    width: var(--w, 440px); border-radius: var(--r, 16px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), inset 0 0 0 1px var(--line);
+    opacity: 0; transform: translateY(8px) scale(.98);
+    transition: opacity .5s var(--ease), transform .5s var(--ease);
+  }
+  .card.show { opacity: 1; transform: none; }
+
+  /* The cover, blurred, lights the card. */
+  .glow { position: absolute; inset: 0; z-index: -2; }
+  .glow img {
+    position: absolute; left: -10%; top: -60%; width: 120%; height: 220%;
+    object-fit: cover; filter: blur(32px) saturate(1.4);
+    transition: opacity .8s var(--ease);
+  }
+  .card::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--scrim); }
+
+  /* Settings from the URL */
+  .card.noglow .glow { display: none; }
+  .card.noshadow { box-shadow: inset 0 0 0 1px var(--line); }
+  .card.noprogress .progress { display: none; }
+  .card.novinyl .vinyl { display: none; }
+  .card.novinyl .deck { flex-basis: 80px; }
+  .card.flip .top { flex-direction: row-reverse; padding: 12px 12px 12px 24px; }
+  .card.flip .meta, .card.flip .lyr-in { text-align: right; }
+  .card.flip .sleeve { left: auto; right: 0; box-shadow: -4px 0 12px rgba(0, 0, 0, 0.45); }
+  .card.flip .vinyl { left: auto; right: 4px; }
+  .card.flip.out .vinyl { transform: translateX(-52px); }
+
+  .top { display: flex; align-items: center; gap: 20px; height: 104px; box-sizing: border-box; padding: 12px 24px 12px 12px; }
+
+  /* Sleeve and record */
+  .deck { position: relative; flex: 0 0 128px; height: 80px; }
+  .sleeve {
+    position: absolute; left: 0; top: 0; z-index: 2; width: 80px; height: 80px;
+    border-radius: 4px; overflow: hidden; background: #26262a;
+    box-shadow: 4px 0 12px rgba(0, 0, 0, 0.45);
+  }
+  .sleeve img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .6s var(--ease); }
+  .vinyl {
+    position: absolute; left: 4px; top: 4px; z-index: 1; width: 72px; height: 72px;
+    transition: transform .7s var(--ease);
+  }
+  .card.out .vinyl { transform: translateX(52px); }
+  .disc {
+    width: 100%; height: 100%; border-radius: 50%;
+    background:
+      conic-gradient(from 30deg, transparent 0 10%, rgba(255,255,255,.07) 14%, transparent 20% 60%, rgba(255,255,255,.05) 64%, transparent 70%),
+      repeating-radial-gradient(circle, #121214 0 1px, #1b1b1e 1px 2px),
+      #151517;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255,255,255,.04);
+    animation: spin 2.4s linear infinite; animation-play-state: paused;
+  }
+  .card.spinning .disc { animation-play-state: running; }
+  .label { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; overflow: hidden; }
+  .label img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .label::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #0c0c0d; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .meta { flex: 1; min-width: 0; transition: opacity .3s var(--ease), transform .3s var(--ease); }
+  .meta.out { opacity: 0; transform: translateY(2px); }
+  .row { overflow: hidden; white-space: nowrap; }
+  .row span { display: inline-block; }
+  .row.scroll span { animation: marquee var(--dur, 12s) linear infinite; padding-right: 48px; }
+  @keyframes marquee { 0%, 20% { transform: translateX(0); } 80%, 100% { transform: translateX(var(--shift)); } }
+  .title { color: var(--text); font-size: 18px; font-weight: 600; line-height: 24px; letter-spacing: -0.01em; }
+  .artist { color: var(--sub); font-size: 14px; line-height: 20px; margin-top: 2px; }
+
+  /* Lyrics: opens only for songs that have synced lyrics */
+  .lyrics { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .6s var(--ease); }
+  .card.has-lyrics .lyrics { grid-template-rows: 1fr; }
+  .lyr { overflow: hidden; }
+  .lyr-in { height: 88px; box-sizing: border-box; padding: 4px 24px 16px; border-top: 1px solid var(--line); }
+  .cur {
+    margin-top: 12px; color: var(--text); font-size: 18px; font-weight: 600; line-height: 24px;
+    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .cur.wait { color: var(--muted); }
+  .next {
+    margin-top: 4px; color: var(--muted); font-size: 14px; line-height: 20px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* Progress: one hairline along the bottom edge */
+  .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--line); }
+  .fill { height: 100%; width: 0; background: var(--accent); transition: background-color .8s var(--ease); }
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="glow"><img id="glowA" alt=""><img id="glowB" alt="" style="opacity:0"></div>
+    <div class="top">
+      <div class="deck">
+        <div class="vinyl"><div class="disc"><div class="label"><img id="label" alt=""></div></div></div>
+        <div class="sleeve"><img id="artA" alt=""><img id="artB" alt="" style="opacity:0"></div>
+      </div>
+      <div class="meta" id="meta">
+        <div class="row title" id="titleRow"><span id="title"></span></div>
+        <div class="row artist" id="artistRow"><span id="artist"></span></div>
+      </div>
+    </div>
+    <div class="lyrics"><div class="lyr"><div class="lyr-in">
+      <div class="cur" id="lcur"></div>
+      <div class="next" id="lnext"></div>
+    </div></div></div>
+    <div class="progress"><div class="fill" id="fill"></div></div>
+  </div>
+
+<script>
+  const q = new URLSearchParams(location.search);
+  const light = q.get('theme') === 'light';
+  if (light) document.body.classList.add('light');
+  const fixedAccent = /^[0-9a-f]{3,8}$/i.test(q.get('accent') || '') ? '#' + q.get('accent') : null;
+  if (fixedAccent) document.documentElement.style.setProperty('--accent', fixedAccent);
+  const hidePaused = q.get('hidePaused') === '1';
+  const wantLyrics = q.get('lyrics') === '1';
+  const popup = q.get('popup') === '1';
+  const num = (k, lo, hi, def) => { const v = parseFloat(q.get(k)); return isNaN(v) ? def : Math.min(hi, Math.max(lo, v)); };
+  const POPUP_MS = num('popupSec', 3, 60, 10) * 1000;
+  const root = document.documentElement.style;
+  if (q.has('w')) root.setProperty('--w', num('w', 320, 640, 440) + 'px');
+  if (q.has('r')) root.setProperty('--r', num('r', 0, 32, 16) + 'px');
+  if (q.has('op')) root.setProperty('--scrim', light ? `rgba(250,250,250,${num('op', 0, 100, 72) / 100})` : `rgba(14,14,16,${num('op', 0, 100, 60) / 100})`);
+  if (q.has('scale')) document.body.style.zoom = num('scale', 50, 200, 100) / 100;
+  const FONTS = {
+    segoe: '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif',
+    bahnschrift: 'Bahnschrift, "Segoe UI", sans-serif',
+    georgia: 'Georgia, "Times New Roman", serif',
+    mono: '"Cascadia Code", Consolas, monospace',
+    trebuchet: '"Trebuchet MS", "Segoe UI", sans-serif',
+  };
+  if (FONTS[q.get('font')]) root.setProperty('--font', FONTS[q.get('font')]);
+  [['glow', 'noglow'], ['shadow', 'noshadow'], ['progress', 'noprogress'], ['vinyl', 'novinyl']]
+    .forEach(([k, cls]) => { if (q.get(k) === '0') document.getElementById('card').classList.add(cls); });
+  if (q.get('flip') === '1') document.getElementById('card').classList.add('flip');
+  const LYRIC_LEAD = 0.3;   // show a line a moment early so it lands on the beat
+
+  const $ = id => document.getElementById(id);
+  const card = $('card');
+  let key = '', state = null, fetchedAt = 0, changing = false;
+  let art = [$('artA'), $('artB')], glow = [$('glowA'), $('glowB')];
+  let lyrics = null, lyricIdx = -2, showUntil = 0, wasPlaying = false;
+
+  function fitRow(row) {
+    const span = row.firstElementChild;
+    row.classList.remove('scroll');
+    const over = span.scrollWidth - row.clientWidth;
+    if (over > 0) {
+      row.style.setProperty('--shift', -(over + 48) + 'px');
+      row.style.setProperty('--dur', Math.max(10, over / 16) + 's');
+      row.classList.add('scroll');
+    }
+  }
+
+  // The progress line takes the cover's most vivid colour, at a readable lightness.
+  function coverColour(img) {
+    const c = document.createElement('canvas'); c.width = c.height = 24;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 24, 24);
+    const d = g.getImageData(0, 0, 24, 24).data;
+    let r = 0, gr = 0, b = 0, w = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+      const sat = mx ? (mx - mn) / mx : 0, wt = sat * sat * (mx / 255) + 0.01;
+      r += d[i] * wt; gr += d[i + 1] * wt; b += d[i + 2] * wt; w += wt;
+    }
+    r /= w; gr /= w; b /= w;
+    const mx = Math.max(r, gr, b) / 255, mn = Math.min(r, gr, b) / 255;
+    let h = 0, s = 0; const l = (mx + mn) / 2, dd = mx - mn;
+    if (dd > 0.02) {
+      s = dd / (1 - Math.abs(2 * l - 1));
+      const R = r / 255, G = gr / 255, B = b / 255;
+      h = mx === R ? ((G - B) / dd) % 6 : mx === G ? (B - R) / dd + 2 : (R - G) / dd + 4;
+      h *= 60; if (h < 0) h += 360;
+    }
+    if (s < 0.12) return light ? '#3f3f46' : '#ececee';
+    return `hsl(${h.toFixed(0)} ${Math.min(85, s * 100).toFixed(0)}% ${light ? 42 : 66}%)`;
+  }
+
+  let artToken = 0;
+  function swapArt(src) {
+    const token = ++artToken;   // a slow cover from an earlier song must not land after a newer one
+    if (!src) { art.concat(glow).forEach(i => { i.removeAttribute('src'); i.style.opacity = 0; }); $('label').removeAttribute('src'); return; }
+    const [frontA, backA] = art, [frontG, backG] = glow;
+    backA.onload = () => {
+      if (token !== artToken) return;
+      backA.style.opacity = 1; frontA.style.opacity = 0;
+      backG.style.opacity = 1; frontG.style.opacity = 0;
+      art = [backA, frontA]; glow = [backG, frontG];
+      $('label').src = src;
+      if (!fixedAccent) { try { document.documentElement.style.setProperty('--accent', coverColour(backA)); } catch {} }
+    };
+    backG.src = src;
+    backA.src = src;
+  }
+
+  // ---- Demo mode (?demo=1): made-up songs, covers drawn in code, for the website preview ----
+  const demo = q.get('demo') === '1';
+  const DEMO = [
+    { title: 'Low Tide Static', artist: 'Marlow Vale', album: 'Harbour Lights', hues: [205, 250],
+      lrc: ['Salt on the window, radio low', 'Counting the boats that never go', 'Hold the line till the static clears', 'I can hear you over all these years'] },
+    { title: 'Neon Laundromat', artist: 'The Quiet Arcade', album: 'Spin Cycle', hues: [320, 20],
+      lrc: ['Quarters in my pocket, two a.m.', 'Watching the colours turn again', 'Everything we wore is coming clean', 'Brightest little room I have ever seen'] },
+    { title: 'Paper Satellites', artist: 'June Okafor', album: 'Low Orbit', hues: [150, 60],
+      lrc: ['Folded up a rocket out of rain', 'Threw it at the sky and back again', 'All the little lights are paper too', 'Every one of them was meant for you'] },
+  ];
+  const DEMO_LEN = 18;
+  function demoCover(h1, h2) {
+    const c = document.createElement('canvas'); c.width = c.height = 240;
+    const g = c.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, 240, 240);
+    bg.addColorStop(0, `hsl(${h1} 70% 30%)`); bg.addColorStop(1, `hsl(${h2} 75% 55%)`);
+    g.fillStyle = bg; g.fillRect(0, 0, 240, 240);
+    g.fillStyle = `hsl(${h2} 90% 80% / .9)`; g.beginPath(); g.arc(160, 84, 44, 0, Math.PI * 2); g.fill();
+    g.fillStyle = `hsl(${h1} 60% 14% / .85)`; g.fillRect(0, 168, 240, 72);
+    return c.toDataURL('image/png');
+  }
+  DEMO.forEach(s => { s.art = demoCover(s.hues[0], s.hues[1]);
+    s.synced = s.lrc.map((l, i) => `[00:${String(1 + i * 4).padStart(2, '0')}.00] ${l}`).join('\n'); });
+  const demoStart = performance.now();
+  function demoNow() {
+    const t = (performance.now() - demoStart) / 1000, i = Math.floor(t / DEMO_LEN) % DEMO.length, s = DEMO[i];
+    return { active: true, playing: true, title: s.title, artist: s.artist, album: s.album, art: s.art,
+             position: t % DEMO_LEN, duration: DEMO_LEN };
+  }
+
+  // ---- Lyrics ----
+  function parseLrc(text) {
+    const out = [];
+    for (const raw of (text || '').split(/\r?\n/)) {
+      const stamps = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+      if (!stamps.length) continue;
+      const words = raw.replace(/\[[^\]]*\]/g, '').trim();
+      for (const m of stamps) out.push({ t: +m[1] * 60 + +m[2], text: words });
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+
+  async function loadLyrics(d, forKey) {
+    lyrics = null; lyricIdx = -2;
+    card.classList.remove('has-lyrics');
+    if (!wantLyrics) return;
+    if (demo) {
+      const s = DEMO.find(x => x.title === d.title);
+      setTimeout(() => { if (forKey === key && s) { lyrics = parseLrc(s.synced); card.classList.add('has-lyrics'); } }, 400);
+      return;
+    }
+    try {
+      const u = '/lyrics?' + new URLSearchParams({ artist: d.artist, title: d.title, album: d.album || '', duration: d.duration || 0 });
+      const r = await (await fetch(u, { cache: 'no-store' })).json();
+      if (forKey !== key) return;
+      const lines = parseLrc(r.synced);
+      if (lines.length > 1) { lyrics = lines; card.classList.add('has-lyrics'); }
+    } catch {}
+  }
+
+  function setLine(el, text, cls) {
+    if (el.textContent === text && el.className === cls) return;
+    el.textContent = text;
+    el.className = cls;
+    el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+               { duration: 350, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+
+  function renderLyrics(pos) {
+    if (!lyrics) return;
+    const t = pos + LYRIC_LEAD;
+    let i = -1;
+    while (i + 1 < lyrics.length && lyrics[i + 1].t <= t) i++;
+    if (i === lyricIdx) return;
+    lyricIdx = i;
+    const cur = i >= 0 ? lyrics[i].text : '';
+    let n = i + 1; while (n < lyrics.length && !lyrics[n].text) n++;
+    const next = n < lyrics.length ? lyrics[n].text : '';
+    if (cur) { setLine($('lcur'), cur, 'cur'); setLine($('lnext'), next, 'next'); }
+    else { setLine($('lcur'), next || '', 'cur wait'); setLine($('lnext'), '', 'next'); }   // intro or break: show what's coming, dimmed
+  }
+
+  // ---- State ----
+  function setSpin() {
+    const out = !!(state && state.active && !changing);
+    card.classList.toggle('out', out);
+    card.classList.toggle('spinning', out && state.playing);
+  }
+
+  function apply(d) {
+    const k = d.active ? d.artist + '|' + d.title + '|' + d.album : '';
+    state = d; fetchedAt = performance.now();
+    if (k && k !== key) {
+      const first = !key;
+      key = k;
+      showUntil = performance.now() + POPUP_MS;
+      const write = () => {
+        $('title').textContent = d.title;
+        $('artist').textContent = d.artist;
+        fitRow($('titleRow')); fitRow($('artistRow'));
+        $('meta').classList.remove('out');
+      };
+      loadLyrics(d, k);
+      if (first) { write(); swapArt(d.art); }
+      else {
+        // New song: the record goes back in the sleeve, the sleeve changes, the new record comes out.
+        changing = true; setSpin();
+        $('meta').classList.add('out');
+        setTimeout(() => { write(); swapArt(d.art); }, 350);
+        setTimeout(() => { changing = false; setSpin(); }, 900);
+      }
+    }
+    if (d.active && d.playing && !wasPlaying) showUntil = Math.max(showUntil, performance.now() + POPUP_MS);
+    wasPlaying = !!(d.active && d.playing);
+    setSpin();
+    let show = d.active && !(hidePaused && !d.playing);
+    if (popup) show = show && performance.now() < showUntil;
+    card.classList.toggle('show', show);
+  }
+
+  async function poll() {
+    try { apply(demo ? demoNow() : await (await fetch('/now', { cache: 'no-store' })).json()); }
+    catch { card.classList.remove('show'); }
+    setTimeout(poll, 1000);
+  }
+
+  (function tick() {
+    if (state && state.active && state.duration > 0) {
+      const pos = Math.min(state.duration, state.position + (state.playing ? (performance.now() - fetchedAt) / 1000 : 0));
+      $('fill').style.width = (pos / state.duration * 100) + '%';
+      renderLyrics(pos);
+    }
+    requestAnimationFrame(tick);
+  })();
+
+  poll();
+</script>
+</body>
+</html>
