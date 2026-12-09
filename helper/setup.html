@@ -179,7 +179,10 @@
           <a class="btn solid small dl" href="Spinback.zip" download>Download for Windows</a>
           <div class="pill" id="helper"><span class="dot"></span><span>Waiting for Spinback to start</span></div>
         </div>
-        <p class="fine" style="margin-top:12px">If Windows says "Windows protected your PC", click More info, then Run anyway.</p>
+        <p class="fine" style="margin-top:12px">If Windows says "Windows protected your PC", click More info, then Run anyway.
+          Start.bat also opens this page on your PC, where everything below works without extra steps.</p>
+        <p class="fine local-hint" style="display:none">Already running it? Your browser may be keeping this site away from apps on your PC.
+          <a href="http://localhost:8974/setup">Open Spinback on your PC</a> instead, or allow the access if your browser asks.</p>
       </div>
     </section>
 
@@ -242,6 +245,8 @@
           <button class="btn solid" id="add">Add to OBS</button>
         </div>
         <div class="pill" id="obs" style="margin-top:14px;display:none"><span class="dot"></span><span></span></div>
+        <p class="fine">Your browser may ask to let this page connect to apps on your PC. Click Allow.</p>
+        <p class="fine local-hint" style="display:none">Still stuck? <a href="http://localhost:8974/setup">Open Spinback on your PC</a> (start.bat must be running) and click Add to OBS there.</p>
 
         <details class="manual">
           <summary>Or add it by hand</summary>
@@ -344,13 +349,18 @@
 
   function setStatus(el, kind, text) { el.style.display = ''; el.className = 'pill ' + kind; el.lastElementChild.textContent = text; }
 
+  // On the public site (not the helper's own copy), browsers may block talking to apps on this PC.
+  const onSite = location.hostname !== 'localhost' && location.hostname !== '127.0.0.1';
+  let helperMisses = 0;
+  const showLocalHint = () => document.querySelectorAll('.local-hint').forEach(e => e.style.display = '');
+
   // Is Spinback running on this PC?
   async function checkHelper() {
     try {
       const d = await (await fetch(HELPER + '/now', { cache: 'no-store' })).json();
       if (d.active) setStatus($('helper'), 'ok', 'Running · ' + d.title);
       else setStatus($('helper'), 'warn', 'Running · play a song in Spotify');
-    } catch { setStatus($('helper'), '', 'Waiting for Spinback to start'); }
+    } catch { setStatus($('helper'), '', 'Waiting for Spinback to start'); onSite && (helperMisses++ > 1) && showLocalHint(); }
     setTimeout(checkHelper, 2500);
   }
   checkHelper();
@@ -420,6 +430,7 @@
         timeout: "OBS didn't answer. Is the WebSocket server ticked?",
         blocked: 'Your browser blocked this. Use "Or add it by hand" below',
       }[e.message] || 'OBS said: ' + e.message);
+      if (onSite && ['unreachable', 'timeout', 'blocked'].includes(e.message)) showLocalHint();
     } finally { try { obs && obs.close(); } catch {} $('add').disabled = false; }
   });
 </script>
